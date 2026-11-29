@@ -140,6 +140,9 @@ class NetworkAgent:
 
     def tool_scan_all_ports(self, ip):
         self._check_ip(ip)
+        if self.hosts.get(ip, {}).get("device") == "Imprimante":
+            return ("Refusé : scan complet interdit sur une imprimante "
+                    "(risque d'impressions involontaires). Les données actuelles suffisent.")
         self.log(f"   [IA] scan complet de {ip} (1-65535)...")
         ports = scanner.scan_host(ip, ports=range(1, 65536))
         host = self.hosts.setdefault(ip, {"ip": ip, "hostname": None, "mac": None, "vendor": None})

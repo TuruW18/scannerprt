@@ -20,6 +20,13 @@ HTTP_PORTS = {80, 81, 3000, 5000, 7547, 8000, 8008, 8080, 8081, 8086, 8088,
               8123, 8888, 9000, 9090, 9200, 10000, 32400}
 TLS_PORTS = {443, 5001, 8443, 9443}
 
+# Ports d'impression brute : tout octet reçu part à l'impression, et certains
+# modèles éjectent même une page vide à la simple connexion. On ne fait que
+# constater qu'ils sont ouverts, sans jamais s'y connecter pour une bannière.
+_RAW_PRINT = "Impression brute - non sondé (éviter une impression)"
+NO_TOUCH_PORTS = {515: "LPD " + _RAW_PRINT,
+                  **{p: "JetDirect " + _RAW_PRINT for p in range(9100, 9108)}}
+
 
 def _port_open(ip, port, timeout):
     try:
@@ -58,6 +65,8 @@ def _http_summary(raw):
 
 def grab_banner(ip, port, timeout=2.0):
     """Tente d'identifier le service derrière un port ouvert."""
+    if port in NO_TOUCH_PORTS:
+        return NO_TOUCH_PORTS[port]
     try:
         if port in TLS_PORTS:
             ctx = ssl.create_default_context()
@@ -76,13 +85,13 @@ def grab_banner(ip, port, timeout=2.0):
                 s.sendall(f"GET / HTTP/1.0\r\nHost: {ip}\r\n\r\n".encode())
                 data = s.recv(4096)
                 return _http_summary(data.decode("utf-8", errors="replace"))
-            # Beaucoup de services (SSH, FTP, SMTP, Telnet...) parlent en premier.
+            # Lecture PASSIVE uniquement : beaucoup de services (SSH, FTP, SMTP,
+            # Telnet...) parlent en premier. On n'envoie JAMAIS de données à un
+            # port inconnu : une imprimante (9100) imprimerait ce qu'on lui envoie.
             try:
                 data = s.recv(1024)
             except socket.timeout:
-                # Sinon on les titille avec une requête HTTP générique.
-                s.sendall(b"HEAD / HTTP/1.0\r\n\r\n")
-                data = s.recv(1024)
+                return None
             text = _clean(data)
             if text.startswith("HTTP/"):
                 return _http_summary(data.decode("utf-8", errors="replace"))
