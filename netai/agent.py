@@ -86,11 +86,13 @@ def ollama_available(url=OLLAMA_URL):
         return None
 
 
-def _chat(model, messages, tools=None, url=OLLAMA_URL):
+def _chat(model, messages, tools=None, url=OLLAMA_URL, fmt=None):
     body = {"model": model, "messages": messages, "stream": False,
             "options": {"temperature": 0.2, "num_ctx": 16384}}
     if tools:
         body["tools"] = tools
+    if fmt:
+        body["format"] = fmt  # schéma JSON imposé à la réponse
     req = urllib.request.Request(url + "/api/chat", data=json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json"})
     try:

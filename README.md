@@ -50,3 +50,27 @@ Les ports d'impression brute (515, 9100-9107) ne sont **jamais** scannés : une 
 Garde-fous : seuls les réseaux privés (max /20) sont acceptés, l'IA ne peut viser que des IP du réseau scanné, son nombre d'actions est limité et elle n'a accès à aucune action offensive.
 
 ⚠️ Ne scanne que ton propre réseau ou un réseau pour lequel tu as une autorisation explicite.
+
+---
+
+# diskai : ménage du disque assisté par IA
+
+Trouve les fichiers inutiles (temporaires, caches de navigateurs et de dev, rapports de plantage, vieux installeurs, doublons, gros fichiers oubliés) et propose de les supprimer. **Tout part à la Corbeille, après confirmation** : rien n'est supprimé définitivement.
+
+**Jamais touchés, sans exception** : tout ce qui contient « kali » dans son chemin, **toutes les vidéos** (mp4, mkv, avi, mov…, même dans Temp), les disques de machines virtuelles/WSL (vhdx, vdi, vmdk…), les dossiers système (Windows, Program Files, ProgramData), `.ssh`, `.git`, OneDrive.
+
+```
+pip install send2trash                 # nécessaire pour supprimer (vers la Corbeille)
+python -m diskai                       # rapport seulement, rien n'est supprimé
+python -m diskai --clean               # ménage interactif, avec avis de l'IA locale (Ollama)
+python -m diskai --roots C:\Users\moi D:\    # analyser d'autres disques/dossiers
+```
+
+## Laisser Claude décider
+
+```
+python -m diskai --export                       # crée rapports/pour_claude_XXXX.txt
+# envoie ce fichier à Claude, il te renvoie un decisions.json
+python -m diskai --apply decisions.json         # affiche la liste, demande confirmation, Corbeille
+```
+Seule une liste (chemins, tailles, âges) est envoyée, jamais le contenu des fichiers. Avant d'appliquer, chaque fichier est revérifié : s'il a été modifié depuis le scan, il est ignoré.
