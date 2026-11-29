@@ -165,11 +165,44 @@ def stop_running():
         out = subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", enc],
                              capture_output=True, text=True)
         n += len([x for x in out.stdout.split() if x.isdigit()])
+    if os.name == "nt" and is_running():
+        # Plan C : le processus qui tient le port de verrouillage de NetWatch.
+        # On ne l'arrête que si c'est bien Python.
+        import base64
+        ps = (f"Get-NetTCPConnection -LocalPort {LOCK_PORT} -ErrorAction SilentlyContinue | "
+              "Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { "
+              "$p = Get-Process -Id $_ -ErrorAction SilentlyContinue; "
+              "if ($p -and $p.ProcessName -match '^pythonw?$') { "
+              "try { Stop-Process -Id $_ -Force -ErrorAction Stop; \"OK $_\" } "
+              "catch { \"REFUS $_\" } } elseif ($p) { \"AUTRE $($p.ProcessName) $_\" } }")
+        enc = base64.b64encode(ps.encode("utf-16-le")).decode()
+        out = subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", enc],
+                             capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            if line.startswith("OK"):
+                n += 1
+            elif line.startswith("REFUS"):
+                print(f"⚠️ Le processus NetWatch ({line.split()[1]}) tourne avec les droits administrateur : "
+                      "relance cette commande dans un PowerShell ouvert en administrateur.")
+            elif line.startswith("AUTRE"):
+                _, name, pid2 = line.split(maxsplit=2)
+                print(f"⚠️ Le port {LOCK_PORT} de NetWatch est occupé par un autre programme : {name} "
+                      f"(processus {pid2}). Je n'y touche pas.")
     for _ in range(20):  # attendre la libération du verrou
         if not is_running():
             break
         time.sleep(0.5)
     return n
+
+
+def is_admin():
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except (AttributeError, OSError):
+        return False
 
 
 def install():
@@ -195,6 +228,11 @@ def install():
     # Le .vbs lance Python sans aucune fenêtre au démarrage de Windows.
     vbs.write_text(f'CreateObject("WScript.Shell").Run """{pythonw}"" ""{launcher}""", 0, False\n',
                    encoding="utf-8")
+    if is_admin():
+        print("⚠️ Tu es dans un PowerShell ADMINISTRATEUR : NetWatch tournerait avec tous les droits")
+        print("   et une fenêtre normale ne pourrait plus l'arrêter. Relance cette commande dans un")
+        print("   PowerShell normal (après avoir fait 'python -m netwatch stop' ici si besoin).")
+        sys.exit(1)
     if stop_running():
         print("Ancienne instance arrêtée.")
     if is_running():
@@ -263,8 +301,13 @@ def main(argv=None):
             install()
         elif cmd == "stop":
             n = stop_running()
-            print(f"{n} instance(s) arrêtée(s)." if n else
-                  ("Aucune instance en cours." if not is_running() else "❌ Impossible de l'arrêter."))
+            if n and not is_running():
+                print(f"✅ {n} instance(s) arrêtée(s).")
+            elif not is_running():
+                print("Aucune instance en cours.")
+            else:
+                print("❌ Impossible de l'arrêter. Essaie dans un PowerShell administrateur, ou "
+                      "Gestionnaire des tâches > Détails > pythonw.exe > Fin de tâche.")
         elif cmd == "status":
             import datetime
             hb = read_heartbeat()
