@@ -238,8 +238,23 @@ def process_commands(tg, state, ctx=None):
         tg.send(handle_command(m["text"], state, ctx))
 
 
+def heartbeat(**info):
+    """Carte d'identité de l'instance en cours (lue par 'status' et 'stop')."""
+    import json
+    import os
+    from .config import config_dir
+    path = config_dir() / "heartbeat.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data.update(info, pid=os.getpid(), version=VERSION)
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+
 def run(fbx, tg, interval=120, once=False, cfg=None):
     state = load_state()
+    heartbeat(started=time.time(), last_error=None)
     ctx = {"fbx": fbx, "cfg": cfg or {}}
     failures = 0
 
@@ -248,6 +263,7 @@ def run(fbx, tg, interval=120, once=False, cfg=None):
             tg.send(text)
         except TelegramError as e:
             log.error("envoi Telegram impossible : %s", e)
+            heartbeat(last_error=f"Telegram : {e}")
 
     while True:
         try:
@@ -258,9 +274,11 @@ def run(fbx, tg, interval=120, once=False, cfg=None):
             check_gateway(state, notify)
             state["last_check"] = time.time()
             failures = 0
+            heartbeat(last_check=state["last_check"], last_error=None)
         except FreeboxError as e:
             failures += 1
             log.error("Freebox : %s", e)
+            heartbeat(last_error=f"Freebox : {e}")
             if e.missing_right:
                 notify(f"NetWatch : il manque la permission « {e.missing_right} ». Active-la dans "
                        "Freebox OS > Paramètres de la Freebox > Gestion des accès > Applications.")

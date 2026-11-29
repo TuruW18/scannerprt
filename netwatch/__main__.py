@@ -9,7 +9,8 @@
     python -m netwatch uninstall        retirer du démarrage et arrêter
     python -m netwatch setup-nextdns    relier NextDNS (blocage de sites, /bloquer_site)
     python -m netwatch check-blocage    vérifier (sans rien modifier) que le blocage est possible
-    python -m netwatch status           voir la configuration
+    python -m netwatch stop             arrêter la surveillance
+    python -m netwatch status           voir si NetWatch tourne, sa version et ses erreurs
 """
 
 import getpass
@@ -122,26 +123,50 @@ def startup_dir():
     return Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
 
 
-def stop_running():
-    """Arrête l'instance NetWatch en arrière-plan (lancée par install). Renvoie le nombre arrêté."""
-    if os.name != "nt":
-        return 0
-    # On ne vise QUE les pythonw dont la ligne de commande contient notre lanceur.
-    ps = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
-          "Where-Object { $_.CommandLine -like '*netwatch*launcher.pyw*' -or "
-          "$_.CommandLine -like '*-m netwatch run*' } | "
-          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force; 1 } | Measure-Object -Sum | "
-          "Select-Object -ExpandProperty Sum")
-    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+def read_heartbeat():
+    import json
     try:
-        n = int(out.stdout.strip() or 0)
-    except ValueError:
-        n = 0
-    # Attendre que le verrou d'instance unique soit libéré.
-    for _ in range(20):
-        lock = single_instance()
-        if lock:
-            lock.close()
+        return json.loads((config_dir() / "heartbeat.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def is_running():
+    lock = single_instance()
+    if lock:
+        lock.close()
+        return False
+    return True
+
+
+def stop_running():
+    """Arrête l'instance NetWatch en arrière-plan. Renvoie le nombre de processus arrêtés."""
+    n = 0
+    pid = read_heartbeat().get("pid")
+    if pid and is_running():
+        if os.name == "nt":
+            r = subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, text=True)
+            n += r.returncode == 0
+        else:
+            try:
+                os.kill(pid, 15)
+                n += 1
+            except OSError:
+                pass
+    if os.name == "nt" and is_running():
+        # Plan B (ancienne version sans carte d'identité) : on cherche notre lanceur.
+        # Commande encodée en base64 : aucun problème de guillemets.
+        import base64
+        ps = ("Get-CimInstance Win32_Process | Where-Object { "
+              "($_.Name -eq 'pythonw.exe' -or $_.Name -eq 'python.exe') -and "
+              "($_.CommandLine -like '*launcher.pyw*' -or $_.CommandLine -like '*netwatch run*') } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }")
+        enc = base64.b64encode(ps.encode("utf-16-le")).decode()
+        out = subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", enc],
+                             capture_output=True, text=True)
+        n += len([x for x in out.stdout.split() if x.isdigit()])
+    for _ in range(20):  # attendre la libération du verrou
+        if not is_running():
             break
         time.sleep(0.5)
     return n
@@ -158,15 +183,32 @@ def install():
         "import os, sys\n"
         f"sys.path.insert(0, {str(REPO)!r})\n"
         f"os.chdir({str(REPO)!r})\n"
-        "from netwatch.__main__ import main\n"
-        "main(['run', '--quiet'])\n", encoding="utf-8")
+        "try:\n"
+        "    from netwatch.__main__ import main\n"
+        "    main(['run', '--quiet'])\n"
+        "except BaseException:\n"
+        "    import traceback, datetime\n"
+        f"    with open({str(config_dir() / 'crash.log')!r}, 'a', encoding='utf-8') as f:\n"
+        "        f.write(f'--- {datetime.datetime.now()}\\n' + traceback.format_exc())\n"
+        "    raise\n", encoding="utf-8")
     vbs = startup_dir() / "netwatch.vbs"
     # Le .vbs lance Python sans aucune fenêtre au démarrage de Windows.
     vbs.write_text(f'CreateObject("WScript.Shell").Run """{pythonw}"" ""{launcher}""", 0, False\n',
                    encoding="utf-8")
     if stop_running():
         print("Ancienne instance arrêtée.")
+    if is_running():
+        sys.exit("❌ Impossible d'arrêter l'ancienne instance. Gestionnaire des tâches > Détails > "
+                 "pythonw.exe > Fin de tâche, puis relance la commande.")
     subprocess.Popen([str(pythonw), str(launcher)], creationflags=0x00000008)  # DETACHED_PROCESS
+    for _ in range(20):  # vérifier que la nouvelle instance démarre vraiment
+        time.sleep(0.5)
+        if is_running():
+            break
+    else:
+        crash = config_dir() / "crash.log"
+        sys.exit("❌ NetWatch ne démarre pas. Lance 'python -m netwatch run' pour voir l'erreur"
+                 + (f", ou regarde {crash}" if crash.exists() else "") + ".")
     print(f"✅ NetWatch démarrera avec Windows ({vbs}) et tourne déjà en arrière-plan.")
     print(f"   Journal : {config_dir() / 'netwatch.log'}")
 
@@ -195,7 +237,11 @@ def main(argv=None):
             setup_logging(console="--quiet" not in argv)
             lock = single_instance()
             if lock is None:
-                print("NetWatch tourne déjà sur ce PC.")
+                hb = read_heartbeat()
+                msg = (f"NetWatch tourne déjà sur ce PC (processus {hb.get('pid', '?')}, "
+                       f"version {hb.get('version', 'ancienne')}). Pour le relancer : python -m netwatch restart")
+                logging.getLogger("netwatch").info(msg)
+                print(msg)
                 return
             fbx, tg = clients(cfg)
             logging.getLogger("netwatch").info("démarrage (%s)", cmd)
@@ -215,7 +261,26 @@ def main(argv=None):
         elif cmd == "restart":
             clients(cfg)
             install()
+        elif cmd == "stop":
+            n = stop_running()
+            print(f"{n} instance(s) arrêtée(s)." if n else
+                  ("Aucune instance en cours." if not is_running() else "❌ Impossible de l'arrêter."))
         elif cmd == "status":
+            import datetime
+            hb = read_heartbeat()
+            if is_running():
+                last = hb.get("last_check")
+                print(f"▶ NetWatch TOURNE : version {hb.get('version', 'ancienne (sans carte d identité)')}, "
+                      f"processus {hb.get('pid', '?')}")
+                print(f"  Dernière vérification : "
+                      f"{datetime.datetime.fromtimestamp(last).strftime('%d/%m %H:%M:%S') if last else '?'}")
+                if hb.get("last_error"):
+                    print(f"  Dernière erreur : {hb['last_error']}")
+            else:
+                print("■ NetWatch est ARRÊTÉ.")
+            crash = config_dir() / "crash.log"
+            if crash.exists():
+                print(f"  Des plantages sont enregistrés dans {crash}")
             print(f"Dossier de config : {config_dir()}")
             print(f"Freebox : {cfg['freebox_url']} - {'autorisé' if cfg.get('freebox_app_token') else 'NON configuré'}")
             print(f"Telegram : {'configuré' if cfg.get('telegram_chat_id') else 'NON configuré'}")
