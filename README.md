@@ -98,3 +98,18 @@ python -m diskai.usage            # carte du disque C:, dossiers de plus de 1 Go
 python -m diskai.usage --min 5    # seulement les dossiers de plus de 5 Go
 ```
 Lecture seule. Affiche l'espace libre, l'objectif « 3/4 libre », les gros consommateurs connus (modèles d'IA, WSL, Windows.old, hibernation…) et l'arbre des plus gros dossiers.
+
+---
+
+# netwatch : surveillance du réseau 24 h/24 via la Freebox, alertes Telegram
+
+La Freebox (allumée en permanence) garde la liste de tous les appareils et la date de leur première connexion. `netwatch` l'interroge via l'API officielle Freebox OS et t'envoie un message Telegram à chaque **nouvel appareil**, même arrivé pendant que ton PC était éteint. Il alerte aussi si l'**adresse MAC de la box change** (signe d'ARP spoofing).
+
+```
+python -m netwatch setup-freebox     # une fois : valider la demande sur la box
+python -m netwatch setup-telegram    # une fois : relier ton bot (@BotFather)
+python -m netwatch install           # démarrage automatique avec Windows, sans fenêtre
+```
+Commandes Telegram : `/appareils`, `/inconnus`, `/ok N`, `/ok tout`, `/etat`, `/aide`. Seul ton compte Telegram est obéi.
+
+Les secrets (token de la box, token du bot) sont stockés dans `%APPDATA%\netwatch`, jamais dans le dépôt. `python -m netwatch uninstall` retire le démarrage automatique.

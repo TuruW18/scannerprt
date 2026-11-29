@@ -1,0 +1,199 @@
+"""Boucle de surveillance : nouveaux appareils, changement de MAC de la box,
+commandes Telegram (/appareils, /inconnus, /ok N, /etat, /aide)."""
+
+import datetime
+import logging
+import socket
+import time
+
+from netai.discovery import read_arp_table
+from netai.netutils import default_gateway
+
+from .config import load_state, save_state
+from .freebox import FreeboxError
+from .telegram import TelegramError
+
+log = logging.getLogger("netwatch")
+
+HELP = """Commandes NetWatch :
+/appareils - appareils connectés en ce moment
+/inconnus - appareils pas encore validés
+/ok N - valider l'appareil n°N (plus d'alerte)
+/ok tout - valider tous les appareils inconnus
+/etat - état de la surveillance
+/aide - cette aide"""
+
+
+def _fmt_time(ts):
+    if not ts:
+        return "?"
+    return datetime.datetime.fromtimestamp(ts).strftime("%d/%m à %H:%M")
+
+
+def _label(d):
+    name = d.get("name") or d.get("vendor") or "appareil sans nom"
+    vendor = f" ({d['vendor']})" if d.get("vendor") and d.get("vendor") != name else ""
+    return f"{name}{vendor}"
+
+
+def new_device_alert(d):
+    return (f"🆕 Nouvel appareil sur ton réseau\n\n"
+            f"N°{d['id']} : {_label(d)}\n"
+            f"IP : {d.get('ip') or '?'}\n"
+            f"MAC : {d['mac']}\n"
+            f"Première connexion : {_fmt_time(d.get('first_activity'))}\n\n"
+            f"Si c'est normal, réponds /ok {d['id']}")
+
+
+def check_devices(fbx, state, notify):
+    """Compare la liste de la box à l'état connu. Renvoie le nombre de nouveaux."""
+    hosts = fbx.lan_hosts()
+    devices = state["devices"]
+    now = time.time()
+
+    if not state["initialized"]:
+        # Premier lancement : tout ce qui existe déjà est considéré comme connu,
+        # pour ne pas t'inonder de 30 alertes.
+        for h in hosts:
+            devices[h["mac"]] = {**h, "id": state["next_id"], "status": "connu", "seen": now}
+            state["next_id"] += 1
+        state["initialized"] = True
+        notify(f"✅ NetWatch est activé.\n{len(hosts)} appareils enregistrés comme connus.\n"
+               f"Tu seras prévenu à chaque nouvel appareil.\n\n{HELP}")
+        return 0
+
+    new = 0
+    for h in hosts:
+        d = devices.get(h["mac"])
+        if d is None:
+            d = devices[h["mac"]] = {**h, "id": state["next_id"], "status": "inconnu", "seen": now}
+            state["next_id"] += 1
+            notify(new_device_alert(d))
+            log.info("nouvel appareil %s %s", h["mac"], h["name"])
+            new += 1
+        else:
+            for k in ("name", "vendor", "ip", "active", "last_activity"):
+                if h.get(k):
+                    d[k] = h[k]
+            d["active"] = h["active"]
+            d["seen"] = now
+    return new
+
+
+def check_gateway(state, notify):
+    """Alerte si l'adresse MAC de la box change (signe classique d'ARP spoofing)."""
+    gw = default_gateway()
+    if not gw:
+        return
+    mac = read_arp_table().get(gw)
+    if not mac:
+        return
+    known = state.get("gateway_mac")
+    if known is None:
+        state["gateway_mac"] = mac
+        state["gateway_ip"] = gw
+    elif state.get("gateway_ip") == gw and mac != known:
+        notify(f"⚠️ ALERTE : l'adresse MAC de ta box a changé !\n"
+               f"Box {gw} : {known} -> {mac}\n\n"
+               "Si tu n'as pas changé de box, quelqu'un tente peut-être d'intercepter "
+               "ton trafic (ARP spoofing). Déconnecte les appareils inconnus et vérifie /inconnus.")
+        log.warning("MAC de la passerelle changée : %s -> %s", known, mac)
+        state["gateway_mac"] = mac
+
+
+def handle_command(text, state):
+    """Traite une commande Telegram et renvoie la réponse."""
+    devices = state["devices"]
+    parts = text.split()
+    cmd = parts[0].lower().split("@")[0] if parts else ""
+
+    if cmd in ("/start", "/aide", "/help"):
+        return HELP
+    if cmd == "/appareils":
+        active = sorted((d for d in devices.values() if d.get("active")), key=lambda d: d["id"])
+        if not active:
+            return "Aucun appareil actif."
+        lines = [f"{'❓' if d['status'] == 'inconnu' else '✅'} N°{d['id']} {_label(d)} - {d.get('ip') or '?'}"
+                 for d in active]
+        return f"{len(active)} appareils connectés :\n" + "\n".join(lines)
+    if cmd == "/inconnus":
+        unk = sorted((d for d in devices.values() if d["status"] == "inconnu"), key=lambda d: d["id"])
+        if not unk:
+            return "Aucun appareil inconnu. 👍"
+        return "Appareils non validés :\n" + "\n".join(
+            f"N°{d['id']} {_label(d)} - {d.get('ip') or '?'} - {d['mac']}" for d in unk)
+    if cmd == "/ok":
+        if len(parts) < 2:
+            return "Utilisation : /ok N  (ou /ok tout)"
+        if parts[1].lower() == "tout":
+            n = 0
+            for d in devices.values():
+                if d["status"] == "inconnu":
+                    d["status"], n = "connu", n + 1
+            return f"{n} appareil(s) validé(s)."
+        for d in devices.values():
+            if str(d["id"]) == parts[1]:
+                d["status"] = "connu"
+                return f"✅ {_label(d)} est validé."
+        return f"Aucun appareil n°{parts[1]}."
+    if cmd == "/etat":
+        unk = sum(1 for d in devices.values() if d["status"] == "inconnu")
+        act = sum(1 for d in devices.values() if d.get("active"))
+        return (f"Surveillance active sur {socket.gethostname()}.\n"
+                f"Dernière vérification : {_fmt_time(state.get('last_check'))}\n"
+                f"{len(devices)} appareils connus de la box, {act} actifs, {unk} non validés.")
+    return "Commande inconnue. /aide pour la liste."
+
+
+def process_commands(tg, state):
+    msgs, state["tg_offset"] = tg.updates(state["tg_offset"])
+    for m in msgs:
+        # Sécurité : on n'obéit qu'à TON compte Telegram.
+        if str(m["chat_id"]) != str(tg.chat_id):
+            log.warning("commande ignorée d'un chat inconnu : %s", m["chat_id"])
+            continue
+        tg.send(handle_command(m["text"], state))
+
+
+def run(fbx, tg, interval=120, once=False):
+    state = load_state()
+    failures = 0
+
+    def notify(text):
+        try:
+            tg.send(text)
+        except TelegramError as e:
+            log.error("envoi Telegram impossible : %s", e)
+
+    while True:
+        try:
+            check_devices(fbx, state, notify)
+            check_gateway(state, notify)
+            state["last_check"] = time.time()
+            failures = 0
+        except FreeboxError as e:
+            failures += 1
+            log.error("Freebox : %s", e)
+            if e.missing_right:
+                notify(f"NetWatch : il manque la permission « {e.missing_right} ». Active-la dans "
+                       "Freebox OS > Paramètres de la Freebox > Gestion des accès > Applications.")
+            elif failures == 1:
+                log.info("box injoignable (PC hors de chez toi ?) : nouvel essai plus tard")
+        save_state(state)
+        if once:
+            try:
+                process_commands(tg, state)
+            except TelegramError as e:
+                log.error("Telegram : %s", e)
+            save_state(state)
+            return state
+
+        # Entre deux vérifications : on répond aux commandes toutes les 5 s.
+        end = time.time() + interval
+        while time.time() < end:
+            try:
+                process_commands(tg, state)
+                save_state(state)
+            except TelegramError as e:
+                log.error("Telegram : %s", e)
+            time.sleep(5)
