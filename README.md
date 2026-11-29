@@ -114,4 +114,8 @@ Commandes Telegram : `/appareils`, `/inconnus`, `/ok N`, `/ok tout`, `/bloquer N
 
 **Blocage** : `python -m netwatch check-blocage` vérifie d'abord, sans rien modifier, que l'API de la box répond comme prévu (permission « Contrôle parental » requise, à accorder dans Freebox OS > Gestion des accès). `/bloquer N` demande une confirmation, place l'appareil dans un profil « NetWatch - Bloqués » à accès Internet refusé, puis relit la box pour vérifier. Les profils existants ne sont jamais modifiés et le PC qui fait tourner NetWatch ne peut pas être bloqué.
 
-Les secrets (token de la box, token du bot) sont stockés dans `%APPDATA%\netwatch`, jamais dans le dépôt. `python -m netwatch uninstall` retire le démarrage automatique.
+**Blocage de sites (tout le réseau)** : `python -m netwatch setup-nextdns` relie ton compte NextDNS (ID de configuration + clé API). Ensuite `/bloquer_site exemple.com`, `/debloquer_site exemple.com`, `/sites_bloques`. Effectif seulement si la Freebox annonce les DNS NextDNS (réglages DHCP). Telegram, NextDNS et Free ne peuvent pas être bloqués.
+
+Après chaque mise à jour : `git pull` puis `python -m netwatch restart`.
+
+Les secrets (token de la box, token du bot, clé NextDNS) sont stockés dans `%APPDATA%\netwatch`, jamais dans le dépôt. `python -m netwatch uninstall` retire le démarrage automatique.

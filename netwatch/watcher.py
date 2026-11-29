@@ -10,6 +10,7 @@ from netai.discovery import read_arp_table
 from netai.netutils import default_gateway, local_ip
 
 from . import VERSION, blocker
+from .nextdns import NextDNS, NextDNSError, normalize
 from .config import load_state, save_state
 from .freebox import FreeboxError
 from .telegram import TelegramError
@@ -24,6 +25,9 @@ HELP = """Commandes NetWatch :
 /bloquer N - couper Internet à l'appareil n°N (demande confirmation)
 /debloquer N - lui rendre l'accès
 /bloques - appareils bloqués par NetWatch
+/bloquer_site exemple.com - bloquer un site sur tout le réseau
+/debloquer_site exemple.com - le débloquer
+/sites_bloques - sites bloqués
 /etat - état de la surveillance
 /aide - cette aide"""
 
@@ -143,6 +147,30 @@ def block_command(cmd, parts, state, ctx):
             "tu recevras alors une alerte « nouvel appareil ».)")
 
 
+def site_command(cmd, parts, ctx):
+    cfg = (ctx or {}).get("cfg") or {}
+    if not cfg.get("nextdns_key"):
+        return "Blocage de sites pas configuré : lance 'python -m netwatch setup-nextdns' sur le PC."
+    nd = NextDNS(cfg["nextdns_key"], cfg["nextdns_profile"], cfg.get("nextdns_api", "https://api.nextdns.io"),
+                 cfg.get("nextdns_test", "https://test.nextdns.io"))
+    if cmd == "/sites_bloques":
+        sites = nd.denylist()
+        return ("Sites bloqués :\n" + "\n".join(f"⛔ {d}" for d in sites)) if sites else "Aucun site bloqué."
+    if len(parts) < 2:
+        return f"Utilisation : {cmd} exemple.com"
+    domain = normalize(parts[1])
+    if cmd == "/debloquer_site":
+        nd.unblock(domain)
+        return f"✅ {domain} est de nouveau accessible (quelques minutes peuvent être nécessaires : cache DNS)."
+    nd.block(domain)
+    msg = f"⛔ {domain} et ses sous-domaines sont bloqués.\nPour annuler : /debloquer_site {domain}"
+    used = nd.in_use()
+    if used is False:
+        msg += ("\n\n⚠️ Ce PC n'utilise pas NextDNS : le blocage n'aura d'effet que lorsque la Freebox "
+                "annoncera les DNS NextDNS (réglages DHCP).")
+    return msg
+
+
 def handle_command(text, state, ctx=None):
     """Traite une commande Telegram et renvoie la réponse."""
     devices = state["devices"]
@@ -178,6 +206,11 @@ def handle_command(text, state, ctx=None):
                 d["status"] = "connu"
                 return f"✅ {_label(d)} est validé."
         return f"Aucun appareil n°{parts[1]}."
+    if cmd in ("/bloquer_site", "/debloquer_site", "/sites_bloques"):
+        try:
+            return site_command(cmd, parts, ctx)
+        except NextDNSError as e:
+            return f"❌ {e}"
     if cmd in ("/bloquer", "/debloquer", "/bloques"):
         try:
             return block_command(cmd, parts, state, ctx)

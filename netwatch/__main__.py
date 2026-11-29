@@ -7,6 +7,7 @@
     python -m netwatch install          lancer automatiquement au démarrage du PC
     python -m netwatch restart          relancer (à faire après chaque mise à jour)
     python -m netwatch uninstall        retirer du démarrage et arrêter
+    python -m netwatch setup-nextdns    relier NextDNS (blocage de sites, /bloquer_site)
     python -m netwatch check-blocage    vérifier (sans rien modifier) que le blocage est possible
     python -m netwatch status           voir la configuration
 """
@@ -23,6 +24,7 @@ from pathlib import Path
 
 from .config import config_dir, load_config, load_state, save_config
 from .freebox import Freebox, FreeboxError
+from .nextdns import NextDNSError
 from .telegram import Telegram, TelegramError
 from . import blocker, watcher
 
@@ -75,6 +77,26 @@ def setup_telegram(cfg):
     from .config import save_state
     save_state(state)
     print("✅ Telegram configuré : tu as dû recevoir un message de test.")
+
+
+def setup_nextdns(cfg):
+    from .nextdns import NextDNS
+    print("1. Sur nextdns.io, onglet « Configuration » : copie l'ID (6 caractères, ex. abc123).")
+    profile = input("ID de configuration : ").strip()
+    print("2. Sur nextdns.io, menu « Mon compte » (Account) : copie la clé API.")
+    key = getpass.getpass("Clé API (elle ne s'affiche pas) : ").strip()
+    nd = NextDNS(key, profile, os.environ.get("NETWATCH_NEXTDNS_API", "https://api.nextdns.io"),
+                 os.environ.get("NETWATCH_NEXTDNS_TEST", "https://test.nextdns.io"))
+    sites = nd.denylist()  # lecture seule : vérifie clé + profil
+    cfg.update(nextdns_key=key, nextdns_profile=profile, nextdns_api=nd.api, nextdns_test=nd.test_url)
+    save_config(cfg)
+    print(f"✅ NextDNS relié ({len(sites)} site(s) déjà bloqué(s)).")
+    used = nd.in_use()
+    if used is False:
+        print("⚠️ Ce PC n'utilise pas encore NextDNS : il faut mettre ses DNS dans la Freebox (DHCP).")
+    elif used:
+        print("✅ Ce PC passe bien par NextDNS.")
+    print("Relance NetWatch pour activer les commandes : python -m netwatch restart")
 
 
 def clients(cfg):
@@ -178,6 +200,8 @@ def main(argv=None):
             fbx, tg = clients(cfg)
             logging.getLogger("netwatch").info("démarrage (%s)", cmd)
             watcher.run(fbx, tg, cfg["interval"], once=(cmd == "once"), cfg=cfg)
+        elif cmd == "setup-nextdns":
+            setup_nextdns(cfg)
         elif cmd == "check-blocage":
             fbx, _ = clients(cfg)
             print(blocker.check(fbx, cfg))
@@ -200,7 +224,7 @@ def main(argv=None):
                   f"{sum(1 for d in st['devices'].values() if d['status'] == 'inconnu')} non validés.")
         else:
             print(__doc__)
-    except (FreeboxError, TelegramError) as e:
+    except (FreeboxError, TelegramError, NextDNSError) as e:
         if getattr(e, "missing_right", None):
             sys.exit(f"Erreur : {e}\nIl manque la permission « {e.missing_right} ». Tes parents doivent la "
                      "cocher dans Freebox OS > Paramètres de la Freebox > Gestion des accès > "
