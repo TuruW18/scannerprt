@@ -12,3 +12,39 @@ La gestion du temps est assurée par la fonction select. Elle permet de définir
 L'affichage est sécurisé par un mutex. Cela empêche les différents threads de mélanger leurs textes dans la console, garantissant une lecture claire des ports ouverts.
 
 Une version plus intelligente est en cours de développement pour intégrer le Banner Grabbing afin d'identifier les services derrière chaque port détecté.
+
+---
+
+# netai : analyse IA du réseau local (100 % gratuite et locale)
+
+`netai` découvre tous les appareils de ton réseau local, scanne leurs ports, récupère les bannières, détecte les problèmes de sécurité avec un moteur de règles, puis laisse un modèle d'IA **local** (Ollama) enquêter et rédiger un rapport en français. Aucune donnée ne sort de ta machine, aucun token payé.
+
+## Installation
+
+1. Python 3.9+ (aucune dépendance externe).
+2. [Ollama](https://ollama.com) + un modèle local (pas un modèle `:cloud`) :
+   ```
+   ollama pull qwen3.5:4b
+   ```
+
+## Utilisation
+
+Depuis le dossier du repo :
+```
+python -m netai                              # réseau détecté automatiquement
+python -m netai --subnet 192.168.1.0/24      # réseau précis
+python -m netai --model gemma4:12b           # autre modèle
+python -m netai --no-ai                      # sans IA (moteur de règles seul)
+```
+Le rapport (`.md`) et les données brutes (`.json`) sont écrits dans `rapports/`.
+
+## Fonctionnement
+
+1. **Découverte** : ping + sondes TCP + table ARP (trouve aussi les appareils qui bloquent le ping), MAC, constructeur, nom DNS.
+2. **Scan** : ~85 ports courants par appareil + banner grabbing (SSH, HTTP, TLS...).
+3. **Moteur de règles** : services dangereux (Telnet, Redis, ADB, Docker...), versions vulnérables connues, type d'appareil deviné, score de risque.
+4. **Agent IA** : le modèle lit le résumé et peut appeler des outils (scan des 65535 ports d'un appareil suspect, bannière d'un port), puis rédige le rapport.
+
+Garde-fous : seuls les réseaux privés (max /20) sont acceptés, l'IA ne peut viser que des IP du réseau scanné, son nombre d'actions est limité et elle n'a accès à aucune action offensive.
+
+⚠️ Ne scanne que ton propre réseau ou un réseau pour lequel tu as une autorisation explicite.
