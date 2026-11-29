@@ -81,3 +81,12 @@ Seule une liste (chemins, tailles, âges) est envoyée, jamais le contenu des fi
 python -m diskai.remove "C:\Users\moi\Downloads\un_logiciel" "C:\Users\moi\AutreDossier"
 ```
 Les photos et vidéos trouvées dans ces dossiers sont d'abord **déplacées** dans `Documents\Medias_sauvegardes\`, puis le reste part à la Corbeille après confirmation. Les dossiers système, Kali, VS Code et le dossier utilisateur sont refusés.
+
+## Lister ses téléchargements
+
+```
+python -m diskai.downloads              # Téléchargements, du plus gros au plus petit
+python -m diskai.downloads --partout    # + fichiers téléchargés rangés ailleurs (Windows)
+python -m diskai.downloads --top 100    # nombre de lignes affichées
+```
+Lecture seule. Affiche le classement, les totaux par dossier et par type, le site d'origine quand Windows l'a noté (« Mark of the Web »), et écrit la liste complète dans un CSV qui s'ouvre dans Excel.
