@@ -9,7 +9,7 @@ import time
 from netai.discovery import read_arp_table
 from netai.netutils import default_gateway, local_ip
 
-from . import blocker
+from . import VERSION, blocker
 from .config import load_state, save_state
 from .freebox import FreeboxError
 from .telegram import TelegramError
@@ -189,7 +189,7 @@ def handle_command(text, state, ctx=None):
     if cmd == "/etat":
         unk = sum(1 for d in devices.values() if d["status"] == "inconnu")
         act = sum(1 for d in devices.values() if d.get("active"))
-        return (f"Surveillance active sur {socket.gethostname()}.\n"
+        return (f"NetWatch {VERSION} actif sur {socket.gethostname()}.\n"
                 f"Dernière vérification : {_fmt_time(state.get('last_check'))}\n"
                 f"{len(devices)} appareils connus de la box, {act} actifs, {unk} non validés.")
     return "Commande inconnue. /aide pour la liste."
@@ -218,6 +218,9 @@ def run(fbx, tg, interval=120, once=False, cfg=None):
 
     while True:
         try:
+            if not state.get("announced") == VERSION and state["initialized"]:
+                notify(f"🔄 NetWatch {VERSION} démarré. /aide pour les commandes.")
+                state["announced"] = VERSION
             check_devices(fbx, state, notify)
             check_gateway(state, notify)
             state["last_check"] = time.time()

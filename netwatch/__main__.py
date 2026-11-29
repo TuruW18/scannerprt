@@ -5,7 +5,8 @@
     python -m netwatch run              surveiller en continu
     python -m netwatch once             une seule vérification
     python -m netwatch install          lancer automatiquement au démarrage du PC
-    python -m netwatch uninstall        retirer du démarrage
+    python -m netwatch restart          relancer (à faire après chaque mise à jour)
+    python -m netwatch uninstall        retirer du démarrage et arrêter
     python -m netwatch check-blocage    vérifier (sans rien modifier) que le blocage est possible
     python -m netwatch status           voir la configuration
 """
@@ -99,6 +100,31 @@ def startup_dir():
     return Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup"
 
 
+def stop_running():
+    """Arrête l'instance NetWatch en arrière-plan (lancée par install). Renvoie le nombre arrêté."""
+    if os.name != "nt":
+        return 0
+    # On ne vise QUE les pythonw dont la ligne de commande contient notre lanceur.
+    ps = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
+          "Where-Object { $_.CommandLine -like '*netwatch*launcher.pyw*' -or "
+          "$_.CommandLine -like '*-m netwatch run*' } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force; 1 } | Measure-Object -Sum | "
+          "Select-Object -ExpandProperty Sum")
+    out = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    try:
+        n = int(out.stdout.strip() or 0)
+    except ValueError:
+        n = 0
+    # Attendre que le verrou d'instance unique soit libéré.
+    for _ in range(20):
+        lock = single_instance()
+        if lock:
+            lock.close()
+            break
+        time.sleep(0.5)
+    return n
+
+
 def install():
     if os.name != "nt":
         sys.exit("Le démarrage automatique est prévu pour Windows.")
@@ -116,6 +142,8 @@ def install():
     # Le .vbs lance Python sans aucune fenêtre au démarrage de Windows.
     vbs.write_text(f'CreateObject("WScript.Shell").Run """{pythonw}"" ""{launcher}""", 0, False\n',
                    encoding="utf-8")
+    if stop_running():
+        print("Ancienne instance arrêtée.")
     subprocess.Popen([str(pythonw), str(launcher)], creationflags=0x00000008)  # DETACHED_PROCESS
     print(f"✅ NetWatch démarrera avec Windows ({vbs}) et tourne déjà en arrière-plan.")
     print(f"   Journal : {config_dir() / 'netwatch.log'}")
@@ -125,8 +153,7 @@ def uninstall():
     vbs = startup_dir() / "netwatch.vbs"
     if vbs.exists():
         vbs.unlink()
-        print("Retiré du démarrage. (Le processus en cours s'arrêtera au prochain redémarrage,")
-        print(" ou ferme 'pythonw.exe' dans le Gestionnaire des tâches.)")
+        print("Retiré du démarrage.")
     else:
         print("NetWatch n'était pas au démarrage.")
 
@@ -159,6 +186,11 @@ def main(argv=None):
             install()
         elif cmd == "uninstall":
             uninstall()
+            n = stop_running()
+            print(f"{n} instance(s) arrêtée(s)." if n else "Aucune instance en cours.")
+        elif cmd == "restart":
+            clients(cfg)
+            install()
         elif cmd == "status":
             print(f"Dossier de config : {config_dir()}")
             print(f"Freebox : {cfg['freebox_url']} - {'autorisé' if cfg.get('freebox_app_token') else 'NON configuré'}")
