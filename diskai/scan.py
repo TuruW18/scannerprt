@@ -17,6 +17,25 @@ GB = 1024 ** 3
 INSTALLER_EXT = {".exe", ".msi", ".msix", ".appx"}
 ARCHIVE_EXT = {".zip", ".rar", ".7z", ".iso", ".img", ".tar", ".gz"}
 
+# Doublons : uniquement des documents personnels, jamais des fichiers internes
+# d'un logiciel (supprimer une DLL ou un .jar "en double" casse l'application).
+DUP_EXT = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt",
+           ".ods", ".odp", ".rtf", ".jpg", ".jpeg", ".png", ".gif", ".bmp",
+           ".heic", ".webp", ".tif", ".tiff", ".zip", ".rar", ".7z", ".iso",
+           ".mp3", ".flac", ".m4a"}
+APP_DIR_HINTS = {"media", "mods", "lib", "libs", "bin", "data", "extensions",
+                 "node_modules", "site-packages", "assets", "resources", "sound",
+                 "fonts", "images", "docs", "plugins", "packages", "storage", "cache"}
+
+
+def _personal_file(path):
+    """Fichier personnel (pas un composant de logiciel) : seul cas où un doublon est proposé."""
+    p = Path(path)
+    if p.suffix.lower() not in DUP_EXT:
+        return False
+    parts = [x.lower() for x in p.parent.parts]
+    return not any(x.startswith(".") or x in APP_DIR_HINTS for x in parts)
+
 CATEGORIES = {
     "temp": "Fichiers temporaires (> 2 jours)",
     "cache_nav": "Caches des navigateurs",
@@ -162,11 +181,13 @@ def scan(roots, progress=print):
         all_files += list(walk(root))
     progress(f"   {len(all_files)} fichiers examinés.")
 
-    downloads = str(Path.home() / "Downloads").lower()
+    downloads = Path.home() / "Downloads"
     for path, size, mtime in all_files:
         ext = Path(path).suffix.lower()
         age = (now - mtime) / DAY
-        if path.lower().startswith(downloads) and ext in INSTALLER_EXT and age > 30:
+        # Uniquement à la racine de Téléchargements : un .exe dans un
+        # sous-dossier fait partie d'un logiciel portable.
+        if Path(path).parent == downloads and ext in INSTALLER_EXT and age > 30:
             add("installeurs", path, size, [path], f"téléchargé il y a {age:.0f} jours")
         elif size >= 500 * MB and age > 180:
             add("gros", path, size, [path], f"non modifié depuis {age:.0f} jours")
@@ -175,7 +196,7 @@ def scan(roots, progress=print):
 
     progress("   Recherche des doublons...")
     already = {i["path"] for i in items}
-    for size, same in find_duplicates(all_files):
+    for size, same in find_duplicates([f for f in all_files if _personal_file(f[0])]):
         # L'original conservé ne doit être candidat nulle part ailleurs.
         keep = [p for p, _ in same if p not in already]
         if not keep:
