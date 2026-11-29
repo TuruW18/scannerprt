@@ -5,7 +5,7 @@ import stat
 from pathlib import Path
 
 # Tout chemin contenant un de ces mots (insensible à la casse) est ignoré.
-PROTECTED_WORDS = ("kali",)
+PROTECTED_WORDS = ("kali", "photo", "takeout", "vscode", "vs code")
 
 # Disques de machines virtuelles / WSL : jamais touchés, même hors Kali.
 PROTECTED_EXTENSIONS = {".vhd", ".vhdx", ".vdi", ".vmdk", ".qcow2", ".ova",
@@ -20,7 +20,17 @@ VIDEO_EXTENSIONS = {
     ".h265", ".hevc", ".264", ".265", ".av1", ".y4m", ".wtv", ".dvr-ms",
     ".braw", ".r3d", ".insv", ".lrv", ".amv", ".bik", ".nsv", ".swf",
 }
-PROTECTED_EXTENSIONS |= VIDEO_EXTENSIONS
+# Photos et images : jamais supprimées non plus, sans aucune exception.
+PHOTO_EXTENSIONS = {
+    ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".tif", ".tiff",
+    ".webp", ".heic", ".heif", ".avif", ".jxl", ".psd", ".xcf",
+    # formats RAW d'appareils photo
+    ".dng", ".cr2", ".cr3", ".crw", ".nef", ".nrw", ".arw", ".srf", ".sr2",
+    ".raf", ".orf", ".rw2", ".pef", ".srw", ".x3f", ".3fr", ".erf", ".kdc",
+    ".mrw", ".raw", ".rwl", ".iiq",
+}
+MEDIA_EXTENSIONS = VIDEO_EXTENSIONS | PHOTO_EXTENSIONS
+PROTECTED_EXTENSIONS |= MEDIA_EXTENSIONS
 
 # Noms de dossiers jamais parcourus.
 SKIP_DIR_NAMES = {

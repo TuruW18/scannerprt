@@ -57,7 +57,7 @@ Garde-fous : seuls les réseaux privés (max /20) sont acceptés, l'IA ne peut v
 
 Trouve les fichiers inutiles (temporaires, caches de navigateurs et de dev, rapports de plantage, vieux installeurs, doublons, gros fichiers oubliés) et propose de les supprimer. **Tout part à la Corbeille, après confirmation** : rien n'est supprimé définitivement.
 
-**Jamais touchés, sans exception** : tout ce qui contient « kali » dans son chemin, **toutes les vidéos** (mp4, mkv, avi, mov…, même dans Temp), les disques de machines virtuelles/WSL (vhdx, vdi, vmdk…), les dossiers système (Windows, Program Files, ProgramData), `.ssh`, `.git`, OneDrive.
+**Jamais touchés, sans exception** : tout ce qui contient « kali » dans son chemin, VS Code, **toutes les vidéos** (mp4, mkv, avi, mov…) et **toutes les photos/images** (jpg, png, heic, RAW…), même dans Temp, les disques de machines virtuelles/WSL (vhdx, vdi, vmdk…), les dossiers système (Windows, Program Files, ProgramData), `.ssh`, `.git`, OneDrive.
 
 ```
 pip install send2trash                 # nécessaire pour supprimer (vers la Corbeille)
@@ -74,3 +74,10 @@ python -m diskai --export                       # crée rapports/pour_claude_XXX
 python -m diskai --apply decisions.json         # affiche la liste, demande confirmation, Corbeille
 ```
 Seule une liste (chemins, tailles, âges) est envoyée, jamais le contenu des fichiers. Avant d'appliquer, chaque fichier est revérifié : s'il a été modifié depuis le scan, il est ignoré.
+
+## Supprimer le dossier d'un logiciel
+
+```
+python -m diskai.remove "C:\Users\moi\Downloads\un_logiciel" "C:\Users\moi\AutreDossier"
+```
+Les photos et vidéos trouvées dans ces dossiers sont d'abord **déplacées** dans `Documents\Medias_sauvegardes\`, puis le reste part à la Corbeille après confirmation. Les dossiers système, Kali, VS Code et le dossier utilisateur sont refusés.
