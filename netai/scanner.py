@@ -8,11 +8,11 @@ from concurrent.futures import ThreadPoolExecutor
 # Ports les plus intéressants sur un réseau domestique / petite entreprise.
 COMMON_PORTS = [
     20, 21, 22, 23, 25, 53, 80, 81, 88, 110, 111, 123, 135, 137, 139, 143,
-    161, 389, 443, 445, 465, 514, 515, 548, 554, 587, 631, 636, 873, 993,
+    161, 389, 443, 445, 465, 514, 548, 554, 587, 631, 636, 873, 993,
     995, 1080, 1194, 1433, 1521, 1723, 1883, 1900, 2049, 2375, 2376, 3000,
     3128, 3306, 3389, 3689, 4444, 5000, 5001, 5060, 5353, 5357, 5432, 5555,
     5900, 5901, 5985, 5986, 6379, 6667, 7000, 7547, 8000, 8008, 8009, 8080,
-    8081, 8086, 8088, 8123, 8291, 8443, 8554, 8888, 9000, 9090, 9100, 9200,
+    8081, 8086, 8088, 8123, 8291, 8443, 8554, 8888, 9000, 9090, 9200,
     10000, 11211, 27017, 32400, 49152, 62078,
 ]
 
@@ -20,12 +20,10 @@ HTTP_PORTS = {80, 81, 3000, 5000, 7547, 8000, 8008, 8080, 8081, 8086, 8088,
               8123, 8888, 9000, 9090, 9200, 10000, 32400}
 TLS_PORTS = {443, 5001, 8443, 9443}
 
-# Ports d'impression brute : tout octet reçu part à l'impression, et certains
-# modèles éjectent même une page vide à la simple connexion. On ne fait que
-# constater qu'ils sont ouverts, sans jamais s'y connecter pour une bannière.
-_RAW_PRINT = "Impression brute - non sondé (éviter une impression)"
-NO_TOUCH_PORTS = {515: "LPD " + _RAW_PRINT,
-                  **{p: "JetDirect " + _RAW_PRINT for p in range(9100, 9108)}}
+# Ports d'impression brute (LPD, JetDirect) : tout octet reçu part à
+# l'impression, et certains modèles éjectent une page à la simple connexion.
+# Ils sont EXCLUS de tous les scans : on ne s'y connecte jamais.
+EXCLUDED_PORTS = frozenset({515, *range(9100, 9108)})
 
 
 def _port_open(ip, port, timeout):
@@ -38,7 +36,7 @@ def _port_open(ip, port, timeout):
 
 def scan_ports(ip, ports=None, timeout=0.5, workers=300):
     """Renvoie la liste triée des ports TCP ouverts."""
-    ports = ports or COMMON_PORTS
+    ports = [p for p in (ports or COMMON_PORTS) if p not in EXCLUDED_PORTS]
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = pool.map(lambda p: (p, _port_open(ip, p, timeout)), ports)
         return sorted(p for p, ok in results if ok)
@@ -65,8 +63,8 @@ def _http_summary(raw):
 
 def grab_banner(ip, port, timeout=2.0):
     """Tente d'identifier le service derrière un port ouvert."""
-    if port in NO_TOUCH_PORTS:
-        return NO_TOUCH_PORTS[port]
+    if port in EXCLUDED_PORTS:
+        return None
     try:
         if port in TLS_PORTS:
             ctx = ssl.create_default_context()

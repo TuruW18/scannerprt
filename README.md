@@ -45,6 +45,8 @@ Le rapport (`.md`) et les données brutes (`.json`) sont écrits dans `rapports/
 3. **Moteur de règles** : services dangereux (Telnet, Redis, ADB, Docker...), versions vulnérables connues, type d'appareil deviné, score de risque.
 4. **Agent IA** : le modèle lit le résumé et peut appeler des outils (scan des 65535 ports d'un appareil suspect, bannière d'un port), puis rédige le rapport.
 
+Les ports d'impression brute (515, 9100-9107) ne sont **jamais** scannés : une imprimante imprime tout ce qu'on lui envoie. Les imprimantes sont reconnues via IPP (631), leur nom ou leur interface web.
+
 Garde-fous : seuls les réseaux privés (max /20) sont acceptés, l'IA ne peut viser que des IP du réseau scanné, son nombre d'actions est limité et elle n'a accès à aucune action offensive.
 
 ⚠️ Ne scanne que ton propre réseau ou un réseau pour lequel tu as une autorisation explicite.

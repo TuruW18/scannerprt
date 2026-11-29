@@ -33,7 +33,6 @@ PORT_RULES = {
     6667: ("IRC", "élevé", "IRC : utilisé par certains botnets comme canal de contrôle."),
     7547: ("TR-069", "moyen", "Gestion à distance de la box par l'opérateur (CWMP)."),
     8291: ("Winbox", "moyen", "Administration MikroTik : plusieurs failles critiques connues."),
-    9100: ("JetDirect", "faible", "Impression brute : n'importe qui sur le LAN peut imprimer."),
     9200: ("Elasticsearch", "élevé", "Elasticsearch sans authentification expose toutes ses données."),
     11211: ("Memcached", "élevé", "Memcached sans authentification."),
     27017: ("MongoDB", "critique", "MongoDB souvent sans authentification : fuite de données."),
@@ -66,6 +65,13 @@ VERSION_RULES = [
 ]
 
 
+# Les ports d'impression brute ne sont plus scannés : on reconnaît les
+# imprimantes par IPP (631), leur nom réseau ou leur interface web.
+PRINTER_HINTS = ("printer", "imprimante", "laserjet", "officejet", "deskjet",
+                 "hp http server", "epson", "brother", "canon", "kyocera",
+                 "lexmark", "xerox", "ricoh", "cups")
+
+
 def guess_device(host, ports):
     """Devine le type d'appareil à partir des ports, de la MAC et du nom."""
     p = set(ports)
@@ -79,7 +85,8 @@ def guess_device(host, ports):
         return "NAS"
     if vendor in ("vmware", "virtualbox", "qemu/kvm", "hyper-v"):
         return "Machine virtuelle"
-    if p & {9100, 631, 515}:
+    banners = " ".join(b for b in host.get("ports", {}).values() if b).lower()
+    if 631 in p or any(k in name or k in banners for k in PRINTER_HINTS):
         return "Imprimante"
     if 554 in p or 8554 in p:
         return "Caméra IP / NVR"
