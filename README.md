@@ -90,3 +90,11 @@ python -m diskai.downloads --partout    # + fichiers téléchargés rangés aill
 python -m diskai.downloads --top 100    # nombre de lignes affichées
 ```
 Lecture seule. Affiche le classement, les totaux par dossier et par type, le site d'origine quand Windows l'a noté (« Mark of the Web »), et écrit la liste complète dans un CSV qui s'ouvre dans Excel.
+
+## Voir où part l'espace disque
+
+```
+python -m diskai.usage            # carte du disque C:, dossiers de plus de 1 Go
+python -m diskai.usage --min 5    # seulement les dossiers de plus de 5 Go
+```
+Lecture seule. Affiche l'espace libre, l'objectif « 3/4 libre », les gros consommateurs connus (modèles d'IA, WSL, Windows.old, hibernation…) et l'arbre des plus gros dossiers.
