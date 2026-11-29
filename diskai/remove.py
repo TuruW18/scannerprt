@@ -74,6 +74,34 @@ def rescue(folder, medias, backup_root):
     return dest_root
 
 
+def trash_tree(path):
+    """Envoie path à la Corbeille. Si Windows refuse le bloc entier, réessaie
+    élément par élément pour tout supprimer sauf les fichiers bloquants, et
+    renvoie la liste [(chemin, erreur)] de ce qui n'a pas pu partir."""
+    try:
+        send2trash(path)
+        return []
+    except OSError as e:
+        if not os.path.isdir(path) or os.path.islink(path):
+            return [(path, str(e))]
+        first_error = str(e)
+    failures = []
+    try:
+        children = [c.path for c in os.scandir(path)]
+    except OSError as e:
+        return [(path, str(e))]
+    if not children:  # dossier vide refusé : c'est lui le problème
+        return [(path, first_error)]
+    for child in children:
+        failures += trash_tree(child)
+    if not failures:
+        try:
+            send2trash(path)  # le dossier, maintenant vide
+        except OSError as e:
+            failures.append((path, str(e)))
+    return failures
+
+
 def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -111,11 +139,17 @@ def main():
         if left:
             print(f"[annulé] {f} : {len(left)} média(s) n'ont pas pu être déplacés, dossier conservé.")
             continue
-        try:
-            send2trash(str(Path(f).resolve()))
+        failures = trash_tree(str(Path(f).resolve()))
+        if not failures:
             print(f"[ok] {f} -> Corbeille")
-        except OSError as e:
-            print(f"[erreur] {f} : {e} (programme encore ouvert ?)")
+            continue
+        print(f"[partiel] {f} : {len(failures)} élément(s) n'ont pas pu partir :")
+        for path, err in failures[:10]:
+            print(f"     {path}\n        -> {err}")
+        if len(failures) > 10:
+            print(f"     ... et {len(failures) - 10} autres")
+        print("   Cause probable : fichier utilisé par un programme ou un service. "
+              "Ferme-le (ou redémarre) puis relance la même commande.")
 
 
 if __name__ == "__main__":
