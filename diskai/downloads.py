@@ -30,6 +30,8 @@ IS_WINDOWS = os.name == "nt"
 TYPES = {
     "Installeur": {".exe", ".msi", ".msix", ".appx", ".appxbundle", ".msixbundle"},
     "Archive": {".zip", ".rar", ".7z", ".tar", ".gz", ".xz", ".bz2", ".tgz"},
+    "ROM/Jeu": {".nsp", ".xci", ".nca", ".nro", ".3ds", ".cia", ".wbfs", ".rvz", ".gcm"},
+    "Composant": {".dll", ".so", ".dylib", ".sys"},
     "Image disque": {".iso", ".img", ".vhd", ".vhdx", ".vmdk", ".vdi", ".ova", ".image"},
     "Document": {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt",
                  ".ods", ".odp", ".txt", ".rtf", ".csv", ".md", ".epub"},
@@ -39,8 +41,10 @@ TYPES = {
 }
 
 
-def file_type(path):
+def file_type(path, downloads=None):
     ext = Path(path).suffix.lower()
+    if ext in TYPES["Installeur"] and downloads and Path(path).parent != Path(downloads):
+        return "Programme"  # .exe dans un sous-dossier : partie d'un logiciel
     if ext in PHOTO_EXTENSIONS:
         return "Photo/Image"
     if ext in MEDIA_EXTENSIONS:
@@ -115,7 +119,7 @@ def collect(downloads, everywhere=False, roots=()):
         except ValueError:
             folder, where = "", "Ailleurs"
         rows.append({
-            "path": p, "size": size, "mtime": mtime, "type": file_type(p),
+            "path": p, "size": size, "mtime": mtime, "type": file_type(p, downloads),
             "source": source(mark_of_the_web(p)), "folder": folder, "where": where,
             "protected": is_protected(p),
         })

@@ -1,6 +1,6 @@
 """Suppression de dossiers de logiciels, en sauvant d'abord photos et vidéos.
 
-Usage : python -m diskai.remove "C:\\chemin\\dossier1" "C:\\chemin\\dossier2" ...
+Usage : python -m diskai.remove "C:\\chemin\\dossier" "C:\\chemin\\fichier.zip" ...
 
 Pour chaque dossier :
   1. refus si c'est un dossier système, Kali, VS Code, ou le dossier utilisateur ;
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from .clean import ask, send2trash
-from .safety import MEDIA_EXTENSIONS, PROTECTED_WORDS
+from .safety import MEDIA_EXTENSIONS, PROTECTED_WORDS, is_protected
 from .scan import human
 
 FORBIDDEN_NAMES = {"windows", "program files", "program files (x86)", "programdata",
@@ -27,8 +27,14 @@ def check(folder):
     """Renvoie un message d'erreur si le dossier ne doit pas être supprimé."""
     p = Path(folder).resolve()
     low = str(p).lower()
+    if not p.exists():
+        return "n'existe pas"
+    if p.is_file():
+        if is_protected(p):
+            return "fichier protégé (Kali, VS Code, photo, vidéo, VM, système)"
+        return None
     if not p.is_dir():
-        return "n'existe pas ou n'est pas un dossier"
+        return "n'est ni un fichier ni un dossier"
     if any(w in low for w in PROTECTED_WORDS):
         return "protégé (Kali, VS Code, photos)"
     if p == Path.home().resolve() or p == Path(p.anchor) or len(p.parts) <= 3:
@@ -39,6 +45,8 @@ def check(folder):
 
 
 def inventory(folder):
+    if os.path.isfile(folder):
+        return [], os.path.getsize(folder), 1
     medias, size, count = [], 0, 0
     for root, dirs, files in os.walk(folder, followlinks=False):
         dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
@@ -84,14 +92,14 @@ def main():
             continue
         medias, size, count = inventory(f)
         plan.append((f, medias, size))
-        print(f"\n{f}\n   {count} fichiers, {human(size)}")
+        print(f"\n{f}\n   {count} fichier(s), {human(size)}")
         if medias:
             print(f"   {len(medias)} photo(s)/vidéo(s) seront mises à l'abri dans {backup_root / Path(f).name}")
 
     if not plan:
         return
     total = sum(s for _, _, s in plan)
-    if ask(f"\nEnvoyer ces {len(plan)} dossier(s) ({human(total)}) à la Corbeille ? [o/N] ") != "o":
+    if ask(f"\nEnvoyer ces {len(plan)} élément(s) ({human(total)}) à la Corbeille ? [o/N] ") != "o":
         print("Annulé, rien n'a été touché.")
         return
     for f, medias, _ in plan:
