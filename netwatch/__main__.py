@@ -6,6 +6,7 @@
     python -m netwatch once             une seule vérification
     python -m netwatch install          lancer automatiquement au démarrage du PC
     python -m netwatch uninstall        retirer du démarrage
+    python -m netwatch check-blocage    vérifier (sans rien modifier) que le blocage est possible
     python -m netwatch status           voir la configuration
 """
 
@@ -22,7 +23,7 @@ from pathlib import Path
 from .config import config_dir, load_config, load_state, save_config
 from .freebox import Freebox, FreeboxError
 from .telegram import Telegram, TelegramError
-from . import watcher
+from . import blocker, watcher
 
 REPO = Path(__file__).resolve().parent.parent
 LOCK_PORT = 47811
@@ -149,7 +150,10 @@ def main(argv=None):
                 return
             fbx, tg = clients(cfg)
             logging.getLogger("netwatch").info("démarrage (%s)", cmd)
-            watcher.run(fbx, tg, cfg["interval"], once=(cmd == "once"))
+            watcher.run(fbx, tg, cfg["interval"], once=(cmd == "once"), cfg=cfg)
+        elif cmd == "check-blocage":
+            fbx, _ = clients(cfg)
+            print(blocker.check(fbx, cfg))
         elif cmd == "install":
             clients(cfg)
             install()
@@ -165,6 +169,10 @@ def main(argv=None):
         else:
             print(__doc__)
     except (FreeboxError, TelegramError) as e:
+        if getattr(e, "missing_right", None):
+            sys.exit(f"Erreur : {e}\nIl manque la permission « {e.missing_right} ». Tes parents doivent la "
+                     "cocher dans Freebox OS > Paramètres de la Freebox > Gestion des accès > "
+                     "Applications > NetWatch, puis relance la commande.")
         sys.exit(f"Erreur : {e}")
 
 

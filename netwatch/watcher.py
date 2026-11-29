@@ -7,8 +7,9 @@ import socket
 import time
 
 from netai.discovery import read_arp_table
-from netai.netutils import default_gateway
+from netai.netutils import default_gateway, local_ip
 
+from . import blocker
 from .config import load_state, save_state
 from .freebox import FreeboxError
 from .telegram import TelegramError
@@ -20,6 +21,9 @@ HELP = """Commandes NetWatch :
 /inconnus - appareils pas encore validés
 /ok N - valider l'appareil n°N (plus d'alerte)
 /ok tout - valider tous les appareils inconnus
+/bloquer N - couper Internet à l'appareil n°N (demande confirmation)
+/debloquer N - lui rendre l'accès
+/bloques - appareils bloqués par NetWatch
 /etat - état de la surveillance
 /aide - cette aide"""
 
@@ -101,7 +105,45 @@ def check_gateway(state, notify):
         state["gateway_mac"] = mac
 
 
-def handle_command(text, state):
+def _find(devices, num):
+    return next((d for d in devices.values() if str(d["id"]) == num), None)
+
+
+def block_command(cmd, parts, state, ctx):
+    if not ctx or not ctx.get("fbx"):
+        return "Blocage indisponible."
+    fbx, cfg = ctx["fbx"], ctx["cfg"]
+    if cmd == "/bloques":
+        macs = blocker.blocked(fbx)
+        if not macs:
+            return "Aucun appareil bloqué par NetWatch."
+        by_mac = state["devices"]
+        return "Bloqués :\n" + "\n".join(
+            f"N°{by_mac[m]['id']} {_label(by_mac[m])}" if m in by_mac else m for m in macs)
+    if len(parts) < 2:
+        return f"Utilisation : {cmd} N"
+    d = _find(state["devices"], parts[1])
+    if not d:
+        return f"Aucun appareil n°{parts[1]}."
+    if cmd == "/debloquer":
+        blocker.unblock(fbx, cfg, d["mac"])
+        d["blocked"] = False
+        return f"✅ {_label(d)} a de nouveau accès à Internet."
+    # /bloquer
+    if d.get("ip") and d["ip"] == local_ip():
+        return "❌ C'est le PC qui fait tourner NetWatch : le bloquer te couperait de ce bot."
+    if len(parts) < 3 or parts[2].lower() != "oui":
+        return (f"⚠️ Tu vas couper Internet à N°{d['id']} {_label(d)} ({d.get('ip') or '?'}).\n"
+                f"Confirme avec : /bloquer {d['id']} oui")
+    blocker.block(fbx, cfg, d["mac"])
+    d["blocked"] = True
+    return (f"⛔ {_label(d)} n'a plus accès à Internet.\n"
+            f"Pour annuler : /debloquer {d['id']}\n"
+            "(Un téléphone peut revenir avec une nouvelle adresse MAC aléatoire : "
+            "tu recevras alors une alerte « nouvel appareil ».)")
+
+
+def handle_command(text, state, ctx=None):
     """Traite une commande Telegram et renvoie la réponse."""
     devices = state["devices"]
     parts = text.split()
@@ -136,6 +178,14 @@ def handle_command(text, state):
                 d["status"] = "connu"
                 return f"✅ {_label(d)} est validé."
         return f"Aucun appareil n°{parts[1]}."
+    if cmd in ("/bloquer", "/debloquer", "/bloques"):
+        try:
+            return block_command(cmd, parts, state, ctx)
+        except (blocker.BlockError, FreeboxError) as e:
+            extra = (f"\nIl manque la permission « {e.missing_right} » : à cocher par tes parents dans "
+                     "Freebox OS > Paramètres > Gestion des accès > Applications."
+                     if getattr(e, "missing_right", None) else "")
+            return f"❌ {e}{extra}"
     if cmd == "/etat":
         unk = sum(1 for d in devices.values() if d["status"] == "inconnu")
         act = sum(1 for d in devices.values() if d.get("active"))
@@ -145,18 +195,19 @@ def handle_command(text, state):
     return "Commande inconnue. /aide pour la liste."
 
 
-def process_commands(tg, state):
+def process_commands(tg, state, ctx=None):
     msgs, state["tg_offset"] = tg.updates(state["tg_offset"])
     for m in msgs:
         # Sécurité : on n'obéit qu'à TON compte Telegram.
         if str(m["chat_id"]) != str(tg.chat_id):
             log.warning("commande ignorée d'un chat inconnu : %s", m["chat_id"])
             continue
-        tg.send(handle_command(m["text"], state))
+        tg.send(handle_command(m["text"], state, ctx))
 
 
-def run(fbx, tg, interval=120, once=False):
+def run(fbx, tg, interval=120, once=False, cfg=None):
     state = load_state()
+    ctx = {"fbx": fbx, "cfg": cfg or {}}
     failures = 0
 
     def notify(text):
@@ -182,7 +233,7 @@ def run(fbx, tg, interval=120, once=False):
         save_state(state)
         if once:
             try:
-                process_commands(tg, state)
+                process_commands(tg, state, ctx)
             except TelegramError as e:
                 log.error("Telegram : %s", e)
             save_state(state)
@@ -192,7 +243,7 @@ def run(fbx, tg, interval=120, once=False):
         end = time.time() + interval
         while time.time() < end:
             try:
-                process_commands(tg, state)
+                process_commands(tg, state, ctx)
                 save_state(state)
             except TelegramError as e:
                 log.error("Telegram : %s", e)

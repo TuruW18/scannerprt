@@ -110,6 +110,8 @@ python -m netwatch setup-freebox     # une fois : valider la demande sur la box
 python -m netwatch setup-telegram    # une fois : relier ton bot (@BotFather)
 python -m netwatch install           # démarrage automatique avec Windows, sans fenêtre
 ```
-Commandes Telegram : `/appareils`, `/inconnus`, `/ok N`, `/ok tout`, `/etat`, `/aide`. Seul ton compte Telegram est obéi.
+Commandes Telegram : `/appareils`, `/inconnus`, `/ok N`, `/ok tout`, `/bloquer N`, `/debloquer N`, `/bloques`, `/etat`, `/aide`. Seul ton compte Telegram est obéi.
+
+**Blocage** : `python -m netwatch check-blocage` vérifie d'abord, sans rien modifier, que l'API de la box répond comme prévu (permission « Contrôle parental » requise, à accorder dans Freebox OS > Gestion des accès). `/bloquer N` demande une confirmation, place l'appareil dans un profil « NetWatch - Bloqués » à accès Internet refusé, puis relit la box pour vérifier. Les profils existants ne sont jamais modifiés et le PC qui fait tourner NetWatch ne peut pas être bloqué.
 
 Les secrets (token de la box, token du bot) sont stockés dans `%APPDATA%\netwatch`, jamais dans le dépôt. `python -m netwatch uninstall` retire le démarrage automatique.

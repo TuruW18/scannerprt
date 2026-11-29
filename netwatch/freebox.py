@@ -126,3 +126,19 @@ class Freebox:
                 "last_activity": h.get("last_activity") or 0,
             })
         return hosts
+
+    # --- Profils et contrôle d'accès (blocage) --------------------------
+    def profiles(self):
+        return self.call("GET", "/profile/") or []
+
+    def create_profile(self, name):
+        return self.call("POST", "/profile/", {"name": name, "icon": "/resources/images/profile/profile_01.png"})
+
+    def network_controls(self):
+        return self.call("GET", "/network_control/") or []
+
+    def network_control(self, profile_id):
+        return self.call("GET", f"/network_control/{profile_id}")
+
+    def set_network_control(self, profile_id, obj):
+        return self.call("PUT", f"/network_control/{profile_id}", obj)
