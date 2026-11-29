@@ -76,6 +76,18 @@ class NextDNS:
         if domain in self.denylist():
             raise NextDNSError("NextDNS n'a pas retiré le site.")
 
+    def setup_info(self):
+        """Adresses DNS IPv4/IPv6 propres au profil et infos d'IP liée."""
+        return self._call("GET", f"/profiles/{self.profile}/setup") or {}
+
+    def link_ip(self, token, url="https://link-ip.nextdns.io"):
+        """Lie l'IP publique actuelle au profil (nécessaire pour le DNS IPv4 classique)."""
+        try:
+            with urllib.request.urlopen(f"{url}/{self.profile}/{token}", timeout=10) as r:
+                return r.read().decode(errors="replace").strip()
+        except (urllib.error.URLError, OSError) as e:
+            raise NextDNSError(f"Liaison de l'IP impossible ({e}).") from e
+
     def in_use(self):
         """True si CE PC passe par NextDNS (avec ce profil), False sinon, None si inconnu."""
         try:

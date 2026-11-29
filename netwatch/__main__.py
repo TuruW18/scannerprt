@@ -8,6 +8,7 @@
     python -m netwatch restart          relancer (à faire après chaque mise à jour)
     python -m netwatch uninstall        retirer du démarrage et arrêter
     python -m netwatch setup-nextdns    relier NextDNS (blocage de sites, /bloquer_site)
+    python -m netwatch nextdns-info     afficher les adresses DNS à mettre dans la box (et lier l'IP)
     python -m netwatch check-blocage    vérifier (sans rien modifier) que le blocage est possible
     python -m netwatch stop             arrêter la surveillance
     python -m netwatch status           voir si NetWatch tourne, sa version et ses erreurs
@@ -98,6 +99,38 @@ def setup_nextdns(cfg):
     elif used:
         print("✅ Ce PC passe bien par NextDNS.")
     print("Relance NetWatch pour activer les commandes : python -m netwatch restart")
+
+
+def nextdns_info(cfg):
+    import json
+    from .nextdns import NextDNS
+    if not cfg.get("nextdns_key"):
+        sys.exit("Lance d'abord : python -m netwatch setup-nextdns")
+    nd = NextDNS(cfg["nextdns_key"], cfg["nextdns_profile"], cfg.get("nextdns_api", "https://api.nextdns.io"),
+                 cfg.get("nextdns_test", "https://test.nextdns.io"))
+    info = nd.setup_info()
+    linked = info.get("linkedIp") or {}
+    ipv4 = info.get("ipv4") or linked.get("servers") or []
+    ipv6 = info.get("ipv6") or []
+    if not ipv4 and not ipv6:
+        print("Format inattendu. Copie ceci à Claude :")
+        print(json.dumps(info, indent=2)[:1500])
+        return
+    print("=== Adresses à mettre dans la Freebox (DHCP > Serveurs DNS) ===")
+    for i, a in enumerate(ipv4, 1):
+        print(f"  DNS {i} : {a}")
+    if ipv6:
+        print("\n(Adresses IPv6, pour la configuration IPv6 de la box si elle a un champ DNS :)")
+        for a in ipv6:
+            print(f"  {a}")
+    token = linked.get("updateToken")
+    if token:
+        print(f"\nLiaison de ton IP publique à NextDNS... {nd.link_ip(token)}")
+    elif linked.get("ip"):
+        print(f"\nIP liée : {linked['ip']}")
+    if ipv4:
+        print(f"\nTest direct (doit répondre 0.0.0.0 pour un site bloqué) :")
+        print(f"  nslookup pornhub.com {ipv4[0]}")
 
 
 def clients(cfg):
@@ -286,6 +319,8 @@ def main(argv=None):
             watcher.run(fbx, tg, cfg["interval"], once=(cmd == "once"), cfg=cfg)
         elif cmd == "setup-nextdns":
             setup_nextdns(cfg)
+        elif cmd == "nextdns-info":
+            nextdns_info(cfg)
         elif cmd == "check-blocage":
             fbx, _ = clients(cfg)
             print(blocker.check(fbx, cfg))
