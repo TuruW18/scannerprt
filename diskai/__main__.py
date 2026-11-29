@@ -42,11 +42,11 @@ def export(items, out_dir):
 
 def apply_decisions(decisions_path, out_dir):
     """Applique un fichier de décisions (écrit par Claude) après revalidation."""
-    dec = json.loads(Path(decisions_path).read_text(encoding="utf-8"))
+    dec = json.loads(Path(decisions_path).read_text(encoding="utf-8-sig"))
     cand_path = Path(dec["candidats"])
     if not cand_path.is_absolute():
         cand_path = out_dir / cand_path.name
-    items = {i["id"]: i for i in json.loads(cand_path.read_text(encoding="utf-8"))["items"]}
+    items = {i["id"]: i for i in json.loads(cand_path.read_text(encoding="utf-8-sig"))["items"]}
     reasons = dec.get("raisons", {})
 
     chosen = []
