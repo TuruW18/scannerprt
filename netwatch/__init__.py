@@ -1,3 +1,3 @@
 """Surveillance du réseau via la Freebox, alertes Telegram."""
 
-VERSION = "1.4"
+VERSION = "1.5"

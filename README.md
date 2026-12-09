@@ -118,4 +118,4 @@ Commandes Telegram : `/appareils`, `/inconnus`, `/ok N`, `/ok tout`, `/bloquer N
 
 Après chaque mise à jour : `git pull` puis `python -m netwatch restart`.
 
-Les secrets (token de la box, token du bot, clé NextDNS) sont stockés dans `%APPDATA%\netwatch`, jamais dans le dépôt. `python -m netwatch uninstall` retire le démarrage automatique.
+Les secrets (token de la box, token du bot, clé NextDNS) sont stockés dans `%APPDATA%\netwatch`, jamais dans le dépôt. `python -m netwatch uninstall` arrête NetWatch pour de bon (arrêt + retrait du démarrage automatique).

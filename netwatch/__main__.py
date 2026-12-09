@@ -291,6 +291,14 @@ def uninstall():
         print("Retiré du démarrage.")
     else:
         print("NetWatch n'était pas au démarrage.")
+    # On arrête aussi l'instance en cours : « uninstall » = arrêt définitif.
+    if stop_running():
+        print("Instance en cours arrêtée.")
+    if is_running():
+        print("⚠️ NetWatch tourne encore : Gestionnaire des tâches > Détails > pythonw.exe > Fin de tâche.")
+    else:
+        print("✅ NetWatch est arrêté et ne se relancera plus au démarrage de Windows.")
+        print("   (Pour le remettre : python -m netwatch install)")
 
 
 def main(argv=None):
